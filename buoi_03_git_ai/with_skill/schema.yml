@@ -1,0 +1,65 @@
+version: 2
+
+models:
+  - name: revenue_with_skill
+    description: >
+      Fact table tổng hợp doanh thu thuần theo ngày và danh mục sản phẩm đã chuẩn hóa
+      của GlobalMart Vietnam (phân tầng stg_ -> fct_, Last-Write-Wins dedup, partition theo ngày).
+    columns:
+      - name: daily_category_revenue_sk
+        description: "Khóa thay thế duy nhất theo cặp (order_date, category_normalized)."
+        data_tests:
+          - not_null
+          - unique
+      - name: order_date
+        description: "Ngày đặt hàng hợp lệ (cột partition_by)."
+        data_tests:
+          - not_null
+      - name: category_normalized
+        description: "Tên danh mục sản phẩm đã chuẩn hóa bằng TRIM(LOWER(category))."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - "books"
+                  - "beauty"
+                  - "electronics"
+                  - "fashion"
+                  - "groceries"
+                  - "home & living"
+                  - "sports"
+      - name: total_paid_orders
+        description: "Số lượng đơn hàng PAID hợp lệ duy nhất."
+        data_tests:
+          - not_null
+      - name: total_units_sold
+        description: "Tổng số lượng sản phẩm bán ra (> 0)."
+        data_tests:
+          - not_null
+      - name: net_revenue_vnd
+        description: "Tổng doanh thu thuần VND không âm."
+        data_tests:
+          - not_null
+
+unit_tests:
+  - name: test_lww_dedup_and_category_normalization
+    description: "Kiểm tra Last-Write-Wins (PAID -> CANCELLED bị loại) và chuẩn hóa TRIM(LOWER(category))."
+    model: revenue_with_skill
+    given:
+      - input: source('globalmart_raw', 'orders_raw')
+        rows:
+          - {order_id: "ORD-1", customer_id: "CUS-1", product_id: "PRD-1", quantity: 2, unit_price: "100,000", discount_pct: 0.1, order_timestamp: "2026-01-10 10:00:00", status: "PAID", channel: "WEB"}
+          - {order_id: "ORD-1", customer_id: "CUS-1", product_id: "PRD-1", quantity: 2, unit_price: "100,000", discount_pct: 0.1, order_timestamp: "2026-01-10 11:00:00", status: "CANCELLED", channel: "WEB"}
+          - {order_id: "ORD-2", customer_id: "CUS-1", product_id: "PRD-1", quantity: 1, unit_price: "250000 VND", discount_pct: 0.0, order_timestamp: "2026-01-10 12:00:00", status: "PAID", channel: "APP_IOS"}
+      - input: source('globalmart_raw', 'products')
+        rows:
+          - {product_id: "PRD-1", sku: "SKU-1", product_name: "Book A", category: "  Books ", unit_price_vnd: 250000, is_active: true}
+      - input: source('globalmart_raw', 'customers')
+        rows:
+          - {customer_id: "CUS-1"}
+      - input: source('globalmart_raw', 'blacklist_customers')
+        rows: []
+    expect:
+      rows:
+        - {daily_category_revenue_sk: "2026-01-10|books", order_date: "2026-01-10", category_normalized: "books", total_paid_orders: 1, total_units_sold: 1, net_revenue_vnd: 250000}
