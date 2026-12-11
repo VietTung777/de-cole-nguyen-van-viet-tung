@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Data Engineering & Raw Datasets (Security & Repo Size Control)
+data/raw/
+raw_data/
+data/processed/
+*.parquet
+*.tar
+*.tar.gz
+*.duckdb
+*.db
+*.sqlite
+*.log
